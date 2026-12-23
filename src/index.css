@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+:root {
+  --bg-cream: #F6F3E8;
+  --paper-slip: #FFFCF4;
+  --surface-card: #FFFFFF;
+  --surface-leaf: #ECF3E8;
+  --surface-soil: #EFE6D8;
+  --clipboard-wood: #7B5130;
+  --border-warm: #DCD5C0;
+  --ink-soil: #261E16;
+  --ink-muted: #5A4D40;
+  --leaf-green: #216835;
+  --leaf-green-dark: #184E27;
+  --soil-brown: #7A4B2A;
+  --stamp-red: #9A3412;
+  --danger-red: #B42318;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-cream);
+    color: var(--ink-soil);
+    font-family: "Noto Sans Devanagari", "Bricolage Grotesque", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-cream);
+    color: var(--ink-soil);
+    line-height: 1.55;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Bricolage Grotesque", "Noto Sans Devanagari", system-ui, sans-serif;
+    text-wrap: balance;
+  }
+}
+
+/* Organic village plant clinic surfaces */
+.leaf-corner {
+  border-radius: 20px 6px 20px 20px;
+}
+
+.leaf-corner-soft {
+  border-radius: 16px 4px 16px 16px;
+}
+
+/* Clipboard paper slip look for कृषि पुर्जा */
+.clinic-slip {
+  background-color: var(--paper-slip);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 31px,
+    rgba(123, 81, 48, 0.06) 32px
+  );
+  border: 1.5px solid #CBBFA6;
+  box-shadow: 0 8px 20px -12px rgba(38, 30, 22, 0.2);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Clean print layout for कृषि पुर्जा */
+@media print {
+  header, nav, footer, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  .print-only-slip {
+    display: block !important;
+    box-shadow: none !important;
+    border: 2px solid #261E16 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

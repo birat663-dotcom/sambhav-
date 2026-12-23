@@ -1,0 +1,412 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Primitives ----------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'birat663@gmail.com';
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidDateStr(s) {
+      return s is string && s.size() == 10 && s.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+    function isChatParticipantByData(chatData) {
+      return isSignedIn() && (
+        chatData.participant1Id == request.auth.uid ||
+        chatData.participant2Id == request.auth.uid
+      );
+    }
+    function isChatParticipant(chatId) {
+      return isChatParticipantByData(get(/databases/$(database)/documents/chats/$(chatId)).data);
+    }
+    function bothConsentedPhone(chatId) {
+      let c = get(/databases/$(database)/documents/chats/$(chatId)).data;
+      return c.phoneConsent1 == true && c.phoneConsent2 == true;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['uid', 'name', 'role', 'districtId', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'name', 'role', 'districtId', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 60
+        && d.role in ['farmer', 'buyer']
+        && isValidId(d.districtId) && d.districtId.size() >= 2 && d.districtId.size() <= 40
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(d) {
+      return d.keys().hasAll(['uid', 'email', 'phone', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt'])
+        && isValidId(d.uid)
+        && d.email is string && d.email.size() <= 120
+        && d.phone is string && d.phone.size() <= 20
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBlocked(d) {
+      return d.keys().hasAll(['blockedUid', 'createdAt'])
+        && d.keys().hasOnly(['blockedUid', 'createdAt'])
+        && isValidId(d.blockedUid)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidListing(d) {
+      return d.keys().hasAll([
+          'ownerId', 'ownerName', 'cropId', 'cropName', 'quantityKg', 'pricePerKg',
+          'districtId', 'harvestDate', 'photoDataUrl', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'ownerName', 'cropId', 'cropName', 'quantityKg', 'pricePerKg',
+          'districtId', 'harvestDate', 'photoDataUrl', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.ownerId)
+        && d.ownerName is string && d.ownerName.size() >= 2 && d.ownerName.size() <= 60
+        && isValidId(d.cropId) && d.cropId.size() <= 40
+        && d.cropName is string && d.cropName.size() >= 1 && d.cropName.size() <= 60
+        && (d.quantityKg is int || d.quantityKg is float) && d.quantityKg > 0 && d.quantityKg <= 100000
+        && (d.pricePerKg is int || d.pricePerKg is float) && d.pricePerKg > 0 && d.pricePerKg <= 50000
+        && isValidId(d.districtId) && d.districtId.size() >= 2 && d.districtId.size() <= 40
+        && isValidDateStr(d.harvestDate)
+        && d.photoDataUrl is string && d.photoDataUrl.size() <= 150000
+        && (d.photoDataUrl.size() == 0 || d.photoDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,.*'))
+        && d.notes is string && d.notes.size() <= 300
+        && d.status in ['active', 'sold', 'removed']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBuyerRequest(d) {
+      return d.keys().hasAll([
+          'ownerId', 'ownerName', 'cropId', 'cropName', 'neededQtyKg', 'targetPricePerKg',
+          'districtId', 'neededByDate', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'ownerId', 'ownerName', 'cropId', 'cropName', 'neededQtyKg', 'targetPricePerKg',
+          'districtId', 'neededByDate', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.ownerId)
+        && d.ownerName is string && d.ownerName.size() >= 2 && d.ownerName.size() <= 60
+        && isValidId(d.cropId) && d.cropId.size() <= 40
+        && d.cropName is string && d.cropName.size() >= 1 && d.cropName.size() <= 60
+        && (d.neededQtyKg is int || d.neededQtyKg is float) && d.neededQtyKg > 0 && d.neededQtyKg <= 100000
+        && (d.targetPricePerKg is int || d.targetPricePerKg is float) && d.targetPricePerKg >= 0 && d.targetPricePerKg <= 50000
+        && isValidId(d.districtId) && d.districtId.size() >= 2 && d.districtId.size() <= 40
+        && isValidDateStr(d.neededByDate)
+        && d.notes is string && d.notes.size() <= 300
+        && d.status in ['open', 'fulfilled', 'removed']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidChat(d) {
+      return d.keys().hasAll([
+          'participantIds', 'participant1Id', 'participant1Name', 'participant2Id', 'participant2Name',
+          'listingId', 'listingKind', 'listingTitle', 'phoneConsent1', 'phoneConsent2',
+          'lastMessageText', 'lastSenderId', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'participantIds', 'participant1Id', 'participant1Name', 'participant2Id', 'participant2Name',
+          'listingId', 'listingKind', 'listingTitle', 'phoneConsent1', 'phoneConsent2',
+          'lastMessageText', 'lastSenderId', 'createdAt', 'updatedAt'
+        ])
+        && d.participantIds is list && d.participantIds.size() == 2
+        && d.participantIds[0] is string && d.participantIds[1] is string
+        && d.participant1Id != d.participant2Id
+        && isValidId(d.participant1Id) && isValidId(d.participant2Id)
+        && d.participantIds.hasAll([d.participant1Id, d.participant2Id])
+        && d.participant1Name is string && d.participant1Name.size() >= 1 && d.participant1Name.size() <= 60
+        && d.participant2Name is string && d.participant2Name.size() >= 1 && d.participant2Name.size() <= 60
+        && isValidId(d.listingId)
+        && d.listingKind in ['listing', 'buyerRequest']
+        && d.listingTitle is string && d.listingTitle.size() >= 1 && d.listingTitle.size() <= 80
+        && d.phoneConsent1 is bool
+        && d.phoneConsent2 is bool
+        && d.lastMessageText is string && d.lastMessageText.size() <= 300
+        && d.lastSenderId is string && d.lastSenderId.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidMessage(d) {
+      return d.keys().hasAll(['senderId', 'text', 'createdAt'])
+        && d.keys().hasOnly(['senderId', 'text', 'createdAt'])
+        && isValidId(d.senderId)
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 1000
+        && d.createdAt is timestamp;
+    }
+
+    function isValidPhoneShare(d) {
+      return d.keys().hasAll(['ownerUid', 'phone', 'updatedAt'])
+        && d.keys().hasOnly(['ownerUid', 'phone', 'updatedAt'])
+        && isValidId(d.ownerUid)
+        && d.phone is string && d.phone.size() >= 7 && d.phone.size() <= 20
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidReport(d) {
+      return d.keys().hasAll([
+          'reporterId', 'targetType', 'targetId', 'targetOwnerId', 'targetLabel',
+          'reason', 'status', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'reporterId', 'targetType', 'targetId', 'targetOwnerId', 'targetLabel',
+          'reason', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.reporterId)
+        && d.targetType in ['listing', 'buyerRequest', 'user']
+        && isValidId(d.targetId)
+        && isValidId(d.targetOwnerId)
+        && d.targetLabel is string && d.targetLabel.size() >= 1 && d.targetLabel.size() <= 120
+        && d.reason is string && d.reason.size() >= 3 && d.reason.size() <= 300
+        && d.status in ['open', 'resolved', 'dismissed']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    // ---------- Connection test doc ----------
+    match /test/{docId} {
+      allow get: if isValidId(docId) && false;
+    }
+
+    // ---------- Users (Public Profile + Isolated Private PII + Block List) ----------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'districtId', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidPrivateInfo(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidPrivateInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
+        allow delete: if isOwner(userId) && docId == 'info';
+      }
+
+      match /blocked/{blockedUid} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(blockedUid);
+        allow list: if isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(blockedUid)
+          && isValidBlocked(incoming())
+          && incoming().blockedUid == blockedUid
+          && incoming().createdAt == request.time;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(blockedUid);
+      }
+    }
+
+    // ---------- Farmer Listings ----------
+    match /listings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId)
+        && (existing().status in ['active', 'sold'] || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().status in ['active', 'sold'] || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'removed'
+            && incoming().status in ['active', 'sold']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName', 'cropId', 'cropName', 'quantityKg', 'pricePerKg',
+              'districtId', 'harvestDate', 'photoDataUrl', 'notes', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(listingId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // ---------- Buyer Requests ----------
+    match /buyerRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId)
+        && (existing().status in ['open', 'fulfilled'] || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().status in ['open', 'fulfilled'] || existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidBuyerRequest(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidBuyerRequest(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'removed'
+            && incoming().status in ['open', 'fulfilled']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName', 'cropId', 'cropName', 'neededQtyKg', 'targetPricePerKg',
+              'districtId', 'neededByDate', 'notes', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // ---------- Private 1:1 Chats (STRICTLY the two participants only; NOT even admin!) ----------
+    match /chats/{chatId} {
+      allow get: if isValidId(chatId) && isChatParticipantByData(existing());
+      allow list: if isSignedIn() && request.auth.uid in existing().participantIds;
+      allow create: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidChat(incoming())
+        && isChatParticipantByData(incoming())
+        && incoming().phoneConsent1 == false
+        && incoming().phoneConsent2 == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidChat(incoming())
+        && isChatParticipantByData(existing())
+        && incoming().participantIds == existing().participantIds
+        && incoming().participant1Id == existing().participant1Id
+        && incoming().participant2Id == existing().participant2Id
+        && incoming().listingId == existing().listingId
+        && incoming().listingKind == existing().listingKind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update last message metadata
+          (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastSenderId', 'updatedAt'])
+            && incoming().lastSenderId == request.auth.uid) ||
+          // Action: Participant 1 toggles own phone-share consent
+          (existing().participant1Id == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['phoneConsent1', 'updatedAt'])) ||
+          // Action: Participant 2 toggles own phone-share consent
+          (existing().participant2Id == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['phoneConsent2', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(chatId) && isValidId(messageId) && isChatParticipant(chatId);
+        allow list: if isValidId(chatId) && isChatParticipant(chatId);
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isChatParticipant(chatId)
+          && isValidMessage(incoming())
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /phoneShares/{ownerUid} {
+        allow get: if isValidId(chatId) && isValidId(ownerUid)
+          && (isOwner(ownerUid) || (isChatParticipant(chatId) && bothConsentedPhone(chatId)));
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isOwner(ownerUid)
+          && isChatParticipant(chatId)
+          && isValidPhoneShare(incoming())
+          && incoming().ownerUid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(chatId)
+          && isOwner(ownerUid)
+          && isChatParticipant(chatId)
+          && isValidPhoneShare(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt']);
+        allow delete: if isVerifiedUser()
+          && isValidId(chatId)
+          && isOwner(ownerUid)
+          && isChatParticipant(chatId);
+      }
+    }
+
+    // ---------- Moderation Reports ----------
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || (isSignedIn() && existing().reporterId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().reporterId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+  }
+}

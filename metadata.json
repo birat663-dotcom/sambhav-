@@ -1,0 +1,6 @@
+{
+  "name": "KrishiAI: बिरुवा डाक्टर",
+  "description": "नेपाली किसानका लागि सरल बाली रोग पहिचान, घरेलु विषादी, मौसम र बजार जानकारी एप।",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
